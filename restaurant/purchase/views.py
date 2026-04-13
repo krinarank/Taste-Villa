@@ -85,24 +85,26 @@ def delete_supplier(request, supplier_id):
 # ------------------- Ingredient -------------------
 
 
+from django.contrib import messages
+from django.shortcuts import render, redirect
+from .models import Ingredient
+
 def ingredient_page(request):
     ingredients = Ingredient.objects.all()
 
     if request.method == 'POST':
-        # Ingredient.objects.create(
-        #     name=request.POST['name'],
-        #     description=request.POST['description'],
-        #     unit_of_measure=request.POST['unit_of_measure'],
-        #     price_per_unit=request.POST['price_per_unit'],
-        #     available_qty=request.POST['available_qty']
-        # )
-        Ingredient.objects.create(
-                 name=request.POST['name'],
-                 unit_of_measure=request.POST['unit_of_measure'],
-                 
+        name = request.POST['name'].strip()
 
-                 price_per_unit=0,        # 🔒 AUTO
-                available_qty=0         # 🔒 AUTO
+        # 🔒 Duplicate check (case-insensitive)
+        if Ingredient.objects.filter(name__iexact=name).exists():
+            messages.success(request, "This ingredient already exists!")
+            return redirect('ingredient_page')
+
+        Ingredient.objects.create(
+            name=name,
+            unit_of_measure=request.POST['unit_of_measure'],
+            price_per_unit=0,
+            available_qty=0
         )
 
         messages.success(request, "Ingredient added successfully")
@@ -111,7 +113,6 @@ def ingredient_page(request):
     return render(request, 'purchase/ingredient_page.html', {
         'ingredients': ingredients
     })
-
 
 def edit_ingredient(request,id):
     ingredient = get_object_or_404(Ingredient, id=id)

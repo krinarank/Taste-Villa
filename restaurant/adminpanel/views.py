@@ -177,17 +177,17 @@ def add_subcategory(request):
 
         # Check if subcategory name is empty
         if not subcategory_name:
-            messages.error(request, "Subcategory name cannot be empty")
+            messages.success(request, "Subcategory name cannot be empty")
             return redirect('add_subcategory')
 
         # Numeric check
         if subcategory_name.isnumeric():
-            messages.error(request, "Subcategory name cannot be numeric")
+            messages.success(request, "Subcategory name cannot be numeric")
             return redirect('add_subcategory')
 
         # Category selection check
         if not category_id:
-            messages.error(request, "Please select a parent category")
+            messages.success(request, "Please select a parent category")
             return redirect('add_subcategory')
 
         # Duplicate check (case-insensitive) under the same category
@@ -195,7 +195,7 @@ def add_subcategory(request):
             subcategory_name__iexact=subcategory_name,
             food_item_cat_id=category_id
         ).exists():
-            messages.error(request, f"Subcategory '{subcategory_name}' already exists in this category")
+            messages.success(request, f"Subcategory '{subcategory_name}' already exists in this category")
             return redirect('add_subcategory')
 
         # Create subcategory
@@ -559,19 +559,19 @@ def add_foodimage(request):
             # -------- FILE TYPE VALIDATION --------
             allowed_types = ['image/jpeg', 'image/png']
             if image.content_type not in allowed_types:
-                messages.error(request, "Only JPG ,JPEG and PNG images are allowed.")
+                messages.success(request, "Only JPG ,JPEG and PNG images are allowed.")
                 return redirect('add_foodimage')
 
             # -------- FILE SIZE VALIDATION (1MB) --------
             if image.size > 1024 * 300:
-                messages.error(request, "Image size must be under 300 kb.")
+                messages.success(request, "Image size must be under 300 kb.")
                 return redirect('add_foodimage')
 
             food = get_object_or_404(FoodItem, id=food_id)
 
             # Duplicate check
             if FoodItemImage.objects.filter(food_item=food).exists():
-                messages.error(request, "This food item already has an image!")
+                messages.success(request, "This food item already has an image!")
                 return redirect('add_foodimage')
 
             FoodItemImage.objects.create(
@@ -872,7 +872,174 @@ def dashboard_view(request):
         'order_daily_labels': order_daily_labels,
         'order_daily_totals': order_daily_totals,
     })
-   
+from django.db.models.functions import TruncDate, TruncWeek, TruncMonth  
+
+from django.http import JsonResponse
+from django.db.models import Sum
+from datetime import date
+
+def revenue_data(request):
+    type = request.GET.get('type', 'daily')
+    month = request.GET.get('month')
+    from_date = request.GET.get('from')
+    to_date = request.GET.get('to')
+
+    qs = Order.objects.filter(order_status='DELIVERED')
+
+    # 🟢 DAILY → ONLY TODAY
+    if type == "daily":
+        today = date.today()
+        qs = qs.filter(order_date__date=today)
+
+        if not qs.exists():
+            return JsonResponse({'labels': ["Today"], 'data': [0]})
+
+    # 🟡 WEEKLY → DATE RANGE
+    elif type == "weekly":
+        if from_date and to_date:
+            qs = qs.filter(order_date__date__range=[from_date, to_date])
+        else:
+            return JsonResponse({'labels': [], 'data': []})
+
+    # 🔵 MONTHLY → SELECTED MONTH
+    elif type == "monthly":
+        if month:
+            year, mon = month.split('-')
+            year = int(year)
+            mon = int(mon)
+
+            qs = qs.filter(
+                order_date__year=year,
+                order_date__month=mon   # ✅ FIXED HERE
+            )
+        else:
+            return JsonResponse({'labels': [], 'data': []})
+
+    # ❗ NO DATA CASE
+    if not qs.exists():
+        return JsonResponse({'labels': [], 'data': []})
+
+    # 📊 GROUP BY DATE
+    data = (
+        qs.annotate(period=TruncDate('order_date'))
+        .values('period')
+        .annotate(total=Sum('total_amount'))
+        .order_by('period')
+    )
+
+    # LABELS
+    if type == "daily":
+        labels = ["Today"]
+    else:
+        labels = [x['period'].strftime("%d %b") for x in data]
+
+    totals = [float(x['total'] or 0) for x in data]
+
+    return JsonResponse({
+        'labels': labels,
+        'data': totals
+    })
+
+
+def purchase_data(request):
+    from django.http import JsonResponse
+    from django.db.models import Sum
+    from django.db.models.functions import TruncDate
+    from datetime import date
+
+    type = request.GET.get('type', 'daily')
+    month = request.GET.get('month')
+    from_date = request.GET.get('from')
+    to_date = request.GET.get('to')
+
+    qs = Purchase.objects.all()
+
+    # 🟢 DAILY
+    if type == "daily":
+        today = date.today()
+        qs = qs.filter(purchase_date=today)
+
+    # 🟡 WEEKLY
+    elif type == "weekly":
+        if from_date and to_date:
+            qs = qs.filter(purchase_date__range=[from_date, to_date])
+
+    # 🔵 MONTHLY
+    elif type == "monthly":
+        if month:
+            year, mon = month.split('-')
+            qs = qs.filter(
+                purchase_date__year=int(year),
+                purchase_date__month=int(mon)
+            )
+
+    # ❗ IMPORTANT FIX → NO CRASH
+    try:
+        data = (
+            qs.values('purchase_date')
+            .annotate(total=Sum('total_amount'))
+            .order_by('purchase_date')
+        )
+
+        labels = [x['purchase_date'].strftime("%d %b") for x in data if x['purchase_date']]
+        totals = [float(x['total'] or 0) for x in data]
+
+    except Exception as e:
+        print("ERROR:", e)
+        return JsonResponse({'labels': [], 'data': []})
+
+    return JsonResponse({
+        'labels': labels,
+        'data': totals
+    })
+from django.http import JsonResponse
+from django.db.models import Count
+from datetime import date
+
+def order_data(request):
+    type = request.GET.get('type', 'daily')
+    month = request.GET.get('month')
+    from_date = request.GET.get('from')
+    to_date = request.GET.get('to')
+
+    qs = Order.objects.all()
+
+    # 🟢 DAILY
+    if type == "daily":
+        today = date.today()
+        qs = qs.filter(order_date__date=today)
+
+    # 🟡 WEEKLY
+    elif type == "weekly":
+        if from_date and to_date:
+            qs = qs.filter(order_date__date__range=[from_date, to_date])
+
+    # 🔵 MONTHLY
+    elif type == "monthly":
+        if month:
+            year, mon = month.split('-')
+            qs = qs.filter(
+                order_date__year=int(year),
+                order_date__month=int(mon)
+            )
+
+    # 📊 GROUP
+    data = (
+        qs.values('order_date__date')
+        .annotate(total=Count('id'))
+        .order_by('order_date__date')
+    )
+
+    labels = [
+        x['order_date__date'].strftime("%d %b")
+        for x in data if x['order_date__date']
+    ]
+    totals = [x['total'] for x in data]
+
+    return JsonResponse({
+        'labels': labels,
+        'data': totals
+    })
 
 
 def get_pending_inquiry_count():
@@ -1187,46 +1354,90 @@ def delete_city(request, id):
 
 
 
+# def add_and_list_area(request):
+#     if request.method == "POST":
+#         name = request.POST.get('name')
+#         city_id = request.POST.get('city')
+#         delivery_time = request.POST.get("delivery_time")
+        
+
+#         if name and city_id:
+#             city = get_object_or_404(City, id=city_id)
+
+#             if Area.objects.filter(name__iexact=name, city=city).exists():
+#                 messages.success(request, "Area already exists in this city!")
+#             else:
+#                 # 🔥 Fetch lat/lng using improved function
+#                 lat, lng = get_lat_lng_from_osm(name, city.name, city.state.name if city.state else "Gujarat")
+
+#                 if lat is None or lng is None:
+#                     messages.warning(request, "Could not fetch coordinates. Please check spelling!")
+#                     lat, lng = 0.0, 0.0  # optional fallback
+
+#                 Area.objects.create(
+#                     name=name,
+#                     city=city,
+#                     latitude=lat,
+#                     longitude=lng,
+#                     delivery_time=delivery_time,
+                    
+#                 )
+#                 messages.success(request, "Area added successfully!")
+
+#         return redirect('add_and_list_area')
+
+#     # GET request → show page
+#     cities = City.objects.all().order_by('name')
+#     areas = Area.objects.all().order_by('id')
+#     return render(request, "adminpanel/add_and_list_area.html", {
+#         'areas': areas,
+#         'cities': cities
+#     })
 def add_and_list_area(request):
     if request.method == "POST":
         name = request.POST.get('name')
         city_id = request.POST.get('city')
         delivery_time = request.POST.get("delivery_time")
-        
 
         if name and city_id:
             city = get_object_or_404(City, id=city_id)
 
+            # Duplicate check
             if Area.objects.filter(name__iexact=name, city=city).exists():
-                messages.error(request, "Area already exists in this city!")
+                messages.warning(request, "Area already exists in this city!")
+
             else:
-                # 🔥 Fetch lat/lng using improved function
-                lat, lng = get_lat_lng_from_osm(name, city.name, city.state.name if city.state else "Gujarat")
-
-                if lat is None or lng is None:
-                    messages.warning(request, "Could not fetch coordinates. Please check spelling!")
-                    lat, lng = 0.0, 0.0  # optional fallback
-
-                Area.objects.create(
-                    name=name,
-                    city=city,
-                    latitude=lat,
-                    longitude=lng,
-                    delivery_time=delivery_time,
-                    
+                lat, lng = get_lat_lng_from_osm(
+                    name,
+                    city.name,
+                    city.state.name if city.state else "Gujarat"
                 )
-                messages.success(request, "Area added successfully!")
+
+                # 🔥 STRICT VALIDATION (IMPORTANT)
+                if lat is None or lng is None:
+                    messages.warning(request, "Invalid area! Could not find location.")
+                    return redirect('add_and_list_area')
+
+                # 🔥 Check if result actually matches input
+                if lat and lng:
+                    Area.objects.create(
+                        name=name,
+                        city=city,
+                        latitude=lat,
+                        longitude=lng,
+                        delivery_time=delivery_time,
+                    )
+                    messages.success(request, "Area added successfully!")
 
         return redirect('add_and_list_area')
 
-    # GET request → show page
     cities = City.objects.all().order_by('name')
     areas = Area.objects.all().order_by('id')
+
     return render(request, "adminpanel/add_and_list_area.html", {
         'areas': areas,
         'cities': cities
     })
-
  
 def edit_area(request, id):
     area = get_object_or_404(Area, id=id)
@@ -1242,7 +1453,7 @@ def edit_area(request, id):
             city_obj = get_object_or_404(City, id=new_city_id)
 
             if Area.objects.filter(name__iexact=new_name, city=city_obj).exclude(id=id).exists():
-                messages.error(request, "Area with this name already exists in selected city!")
+                messages.success(request, "Area with this name already exists in selected city!")
             else:
                 area.name = new_name
                 area.city = city_obj
@@ -1315,10 +1526,33 @@ def admin_customers(request):
 
 
 
+# def get_lat_lng_from_osm(area, city, state="Gujarat"):
+#     """
+#     Fetch real lat/lng from OSM for given area, city, state
+#     """
+#     query = f"{area}, {city}, {state}, India"
+#     url = "https://nominatim.openstreetmap.org/search"
+#     params = {"q": query, "format": "json", "limit": 1}
+#     headers = {"User-Agent": "RestaurantProject/1.0"}
+
+#     try:
+#         response = requests.get(url, params=params, headers=headers, timeout=5)
+#         response.raise_for_status()
+#         data = response.json()
+
+#         if data:
+#             lat = float(data[0]['lat'])
+#             lng = float(data[0]['lon'])
+#             print(f"OSM: Found {area} → lat: {lat}, lng: {lng}")
+#             return lat, lng
+#         else:
+#             print(f"OSM: No data for {query}")
+#             return None, None
+
+#     except requests.RequestException as e:
+#         print(f"OSM ERROR: {e}")
+#         return None, None
 def get_lat_lng_from_osm(area, city, state="Gujarat"):
-    """
-    Fetch real lat/lng from OSM for given area, city, state
-    """
     query = f"{area}, {city}, {state}, India"
     url = "https://nominatim.openstreetmap.org/search"
     params = {"q": query, "format": "json", "limit": 1}
@@ -1330,18 +1564,21 @@ def get_lat_lng_from_osm(area, city, state="Gujarat"):
         data = response.json()
 
         if data:
+            display_name = data[0]['display_name'].lower()
+
+            # 🔥 VALIDATION
+            if area.lower() not in display_name:
+                print("Mismatch area name")
+                return None, None
+
             lat = float(data[0]['lat'])
             lng = float(data[0]['lon'])
-            print(f"OSM: Found {area} → lat: {lat}, lng: {lng}")
             return lat, lng
-        else:
-            print(f"OSM: No data for {query}")
-            return None, None
 
-    except requests.RequestException as e:
-        print(f"OSM ERROR: {e}")
         return None, None
 
+    except requests.RequestException:
+        return None, None
 
 from django.shortcuts import render, redirect
 from .forms import NotificationForm

@@ -1222,6 +1222,18 @@ from django.contrib import messages
 
 #     # 🔹 FULL WALLET
 #     if payment_method == "WALLET" and wallet_option == "FULL":
+#         if wallet.balance >= grand_total:
+#             wallet_used = grand_total
+#             remaining_amount = Decimal("0.00")
+#             final_method = "WALLET"
+#         else:
+#             wallet_used = wallet.balance
+#             remaining_amount = grand_total - wallet.balance
+#             final_method = "COD"
+
+#     # 🔹 PARTIAL WALLET
+#     elif wallet_option == "PARTIAL":
+#         wallet_used = min(wallet_amount, wallet.balance, grand_total)
 
 #         wallet_used = grand_total
 #         remaining_amount = Decimal("0.00")
@@ -1509,6 +1521,7 @@ def place_order(request):
 
     messages.success(request, "✅ Order placed successfully!")
     return redirect("order_success", order.id)
+
 
 @login_required
 def order_success(request, order_id):
@@ -2143,8 +2156,6 @@ def download_invoice(request, order_id):
         return HttpResponse('Error generating PDF <pre>' + html + '</pre>')
 
     return response
-
-
 
 from .models import Complaint
 

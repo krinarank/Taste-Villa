@@ -94,4 +94,10 @@ path('reports/pdf/complaint/', views.complaint_report_pdf, name='complaint_repor
 path('reports/pdf/fooditem/', views.fooditem_report_pdf, name='fooditem_report_pdf'),
 path('reports/pdf/stock/', views.stock_report_pdf, name='stock_report_pdf'),
 
+
+
+  path('revenue-data/', views.revenue_data, name='revenue_data'),
+  path('purchase-data/', views.purchase_data, name='purchase_data'),
+    path('order-data/', views.order_data, name='order_data'),
+  
 ]
