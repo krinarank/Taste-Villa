@@ -151,12 +151,12 @@ def add_category(request):
 
         # Numeric check
         if category_name.isnumeric():
-            messages.error(request, "Category name cannot be numeric")
+            messages.success(request, "Category name cannot be numeric")
             return redirect('add_category')
 
         # Duplicate check
         if FoodItemCategory.objects.filter(category_name__iexact=category_name).exists():
-            messages.error(request, f"Category '{category_name}' already exists")
+            messages.success(request, f"Category '{category_name}' already exists")
             return redirect('add_category')
 
         # Create category

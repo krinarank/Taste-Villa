@@ -2100,12 +2100,10 @@ def download_invoice(request, order_id):
     # Ensure customer only accesses own order
     order = get_object_or_404(Order, id=order_id, user=request.user)
    
-
-    order_items = order.order_details.all()  # fetch items
-
+    order_items = order.order_details.all()  # fetch item
    
-   
-    subtotal=sum(item.price * item.qty for item in order_items)
+    subtotal = sum(item.total_amount for item in order_items)
+    # subtotal=sum(item.price * item.qty for item in order_items)
     tax=(subtotal*Decimal('0.05')).quantize(Decimal('0.01'),rounding=ROUND_HALF_UP)
     delivery_charge=getattr(order,'delivery_charge',Decimal('50.00'))
     grand_total=subtotal+tax+delivery_charge
@@ -2119,8 +2117,9 @@ def download_invoice(request, order_id):
     context = {
         'order': order,
         'order_items': order_items,
-        'original_total': grand_total,
+        # 'original_total': grand_total,
        # 'total_discount': total_discount,
+       'subtotal': subtotal, 
         'tax': tax,
         'delivery_charge': delivery_charge,
         'grand_total': grand_total,
@@ -2132,7 +2131,12 @@ def download_invoice(request, order_id):
 
     # ====== Generate PDF ======
     response = HttpResponse(content_type='application/pdf')
-    response['Content-Disposition'] = f'attachment; filename="invoice_{order.id}.pdf"'
+
+    # response['Content-Disposition'] = f'attachment; filename="invoice_{order.id}.pdf"'
+    name = f"{order.user.firstname}_{order.user.lastname}"
+    filename = f"Invoice_{order.id}_{name}.pdf"
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+
 
     pisa_status = pisa.CreatePDF(html, dest=response)
     if pisa_status.err:
